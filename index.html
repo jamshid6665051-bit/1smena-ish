@@ -1,12 +1,12 @@
 <!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title><link rel="manifest" href="manifest.json">
-<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}nav .on{background:#2563eb;color:#fff}[hidden]{display:none}</style></head><body>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}nav .on{background:#2563eb;color:#fff}[hidden]{display:none}body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%233b82f6' fill-opacity='.14' d='M50 4c4 0 6 6 6 12v22l38 24v8L56 58v22l12 9v7l-18-5-18 5v-7l12-9V58L6 70v-8l38-24V16c0-6 2-12 6-12z'/%3E%3C/svg%3E") center/min(95vw,560px) no-repeat;transform:rotate(35deg)}#msg{position:fixed;left:10px;right:10px;bottom:10px;background:#111;color:#fff;padding:12px;border-radius:10px;z-index:9}#msg:empty{display:none}</style></head><body>
 <form id="login"><h2>Kirish</h2><input id="u" placeholder="Login" autocapitalize="none" required><br><input id="p" type="password" placeholder="Parol" required><br><button>Kirish</button></form>
 <div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button> <p id="msg" role="status"></p>
 <nav id="nav"></nav>
 <div id="p_ish" class="pane"><div id="admin" hidden><section><h3>Ish yuklash</h3>
 <select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
-Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file" accept=".docx,.pdf"><br><button id="send">Bo‘lib yuborish</button></section></div><div id="list"></div></div>
-<div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><p>Har qatorga bitta juftlik: Ali + Vali</p><textarea id="team" rows="8" style="width:100%"></textarea>
+Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file"><br><button id="send">Bo‘lib yuborish</button></section></div><div id="list"></div></div>
+<div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><div id="rows"></div><button id="addrow">➕ Para qo‘shish</button>
 <p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
 <input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button></div>
 <div id="p_para" class="pane" hidden><h3>Paralar</h3><div id="pairs"></div><h4>Juftlikni o‘zgartirish</h4><div id="users"></div></div>
@@ -158,7 +158,11 @@ async function readPdf(f){
 }
 
 const hm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+$('file').onchange=()=>say($('file').files[0]?'Tanlandi: '+$('file').files[0].name:'');
+window.onerror=m=>say('Xato: '+m);
+window.onunhandledrejection=e=>say('Xato: '+(e.reason&&e.reason.message||e.reason));
 $('send').onclick=async()=>{
+  say('O‘qilmoqda...');
   const f=$('file').files[0],day=$('day').value;
   if(!f||!day)return say('Fayl va sanani tanlang');
   const names=[...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))];
@@ -170,7 +174,7 @@ $('send').onclick=async()=>{
       if(i<0)return say('Bu sana PDF’da yo‘q');
       planes=r.map(p=>({name:p.name,ev:p.ev.map(e=>({dep:e.dep,no:e.no,min:(e.d-i)*1440+e.min}))}));
     }else planes=(await read(f)).planes.map(p=>({name:p.name,ev:p.ev.map(e=>({...e,min:isNight()&&e.min<=300?e.min+1440:e.min}))}));
-  }catch(e){return say('Faylni o‘qib bo‘lmadi')}
+  }catch(e){return say('Faylni o‘qib bo‘lmadi: '+(e&&e.message||e))}
   planes.forEach(p=>{
     p.g=0;p.ev.sort((a,b)=>a.min-b.min);p.ev.forEach(e=>e.no=(e.no||'').replace(/\b0+(?=\d)/g,''));
     p.ev.forEach((e,k)=>{const n=p.ev.slice(k+1).find(x=>x.dep),no=!e.dep&&n&&n.no?n.no:e.no;e.term=no?term(no):'?'});
@@ -219,13 +223,21 @@ async function load(){
   }));
   if(!tasks.length)$('list').textContent='Hozircha ish yo‘q';
 }
+function addRow(a='',b=''){
+  const s=el('section'),head=el('b','Para '+($('rows').children.length+1));s.append(head);
+  [a,b].forEach((v,i)=>{const x=el('input');x.value=v;x.placeholder=(i+1)+'-xodim ismi';x.style.cssText='display:block;width:100%;box-sizing:border-box';s.append(x)});
+  $('rows').append(s);
+}
+const fillRows=list=>{$('rows').replaceChildren();list.forEach(p=>{const [a,...r]=p.split('+').map(x=>x.trim());addRow(a,r.join(' + '))});while($('rows').children.length<4)addRow()};
+$('addrow').onclick=()=>addRow();
 async function loadUsers(){
   users=ok(await db.from('profiles').select('*').order('name'));
+  fillRows([...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))]);
   $('users').replaceChildren(...users.map(u=>{const r=el('div',u.name+' '),i=el('input');i.value=u.pair;i.placeholder='Juftlik, masalan: Ali + Vali';i.onchange=async()=>{u.pair=i.value.trim();ok(await db.from('profiles').update({pair:u.pair}).eq('id',u.id));say('Saqlandi')};r.append(i);return r}));
 }
-$('tf').onchange=async()=>{try{const r=await read($('tf').files[0]);$('team').value=[...new Set(r.groups.flat())].join('\n');say('Tekshirib, saqlang')}catch(e){say('Faylni o‘qib bo‘lmadi')}};
+$('tf').onchange=async()=>{try{const r=await read($('tf').files[0]);fillRows([...new Set(r.groups.flat())]);say('Tekshirib, saqlang')}catch(e){say('Faylni o‘qib bo‘lmadi')}};
 $('saveteam').onclick=async()=>{
-  const members=$('team').value.split(/[\n.,;]+/).flatMap(line=>{const names=line.split('+').map(x=>x.trim()).filter(Boolean);return names.map(n=>({login:slug(n),pair:names.join(' + ')}))}).filter(m=>m.login);
+  const members=[...$('rows').children].flatMap(s=>{const names=[...s.querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);return names.map(n=>({login:slug(n),pair:names.join(' + ')}))}).filter(m=>m.login);
   if(!members.length)return say('Ro‘yxat bo‘sh');
   if($('pw').value.length<6)return say('Parol kamida 6 belgi bo‘lsin');
   say('Saqlanmoqda...');
