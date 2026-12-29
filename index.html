@@ -1,5 +1,5 @@
 <!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title><link rel="manifest" href="manifest.json">
-<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}nav .on{background:#2563eb;color:#fff}[hidden]{display:none}body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%233b82f6' fill-opacity='.14' d='M50 4c4 0 6 6 6 12v22l38 24v8L56 58v22l12 9v7l-18-5-18 5v-7l12-9V58L6 70v-8l38-24V16c0-6 2-12 6-12z'/%3E%3C/svg%3E") center/min(95vw,560px) no-repeat;transform:rotate(35deg)}#msg{position:fixed;left:10px;right:10px;bottom:10px;background:#111;color:#fff;padding:12px;border-radius:10px;z-index:9}#msg:empty{display:none}</style></head><body>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}nav .on{background:#2563eb;color:#fff}[hidden]{display:none}body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%233b82f6' fill-opacity='.14' d='M50 4c4 0 6 6 6 12v22l38 24v8L56 58v22l12 9v7l-18-5-18 5v-7l12-9V58L6 70v-8l38-24V16c0-6 2-12 6-12z'/%3E%3C/svg%3E") center/min(95vw,560px) no-repeat;transform:rotate(35deg)}#msg{position:fixed;left:10px;right:10px;bottom:10px;background:#111;color:#fff;padding:12px;border-radius:10px;z-index:9}#msg:empty{display:none}#print{display:none}table{border-collapse:collapse;width:100%}td,th{border:1px solid #8886;padding:4px;text-align:left;vertical-align:top;font-size:14px}@media print{body>*{display:none!important}body::before{display:none}#print{display:block!important;color:#000}}</style></head><body>
 <form id="login"><h2>Kirish</h2><input id="u" placeholder="Login" autocapitalize="none" required><br><input id="p" type="password" placeholder="Parol" required><br><button>Kirish</button></form>
 <div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button> <p id="msg" role="status"></p>
 <nav id="nav"></nav>
@@ -9,9 +9,10 @@ Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br
 <div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><div id="rows"></div><button id="addrow">➕ Para qo‘shish</button>
 <p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
 <input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button></div>
-<div id="p_para" class="pane" hidden><h3>Paralar</h3><div id="pairs"></div><h4>Juftlikni o‘zgartirish</h4><div id="users"></div></div>
+<div id="p_para" class="pane" hidden><h3>Paralar</h3><button id="word">📄 Word</button> <button id="pdf">🖨 PDF</button><div id="pairs"></div><h4>Juftlikni o‘zgartirish</h4><div id="users"></div></div>
 <div id="p_ops" class="pane" hidden><h3>Opovesheniya</h3><button id="bell">🔔 Bildirishnomani yoqish</button><div id="log"></div></div>
 <div id="p_yordam" class="pane" hidden><h3>Yordam</h3><div id="help"></div></div></div>
+<div id="print"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -196,10 +197,27 @@ function nav(){
   $('nav').replaceChildren(...items.filter(i=>!i[2]||me.role==='admin').map(([k,x])=>{const b=btn(x,()=>{tab=k;nav()});if(k===tab)b.className='on';return b}));
   items.forEach(([k])=>$('p_'+k).hidden=k!==tab);
 }
-function drawPairs(){
-  const names=[...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))];
-  $('pairs').replaceChildren(...names.map(n=>{const t=allTasks.filter(x=>x.pair===n);return el('section',n+' · '+t.length+' ta ish, '+t.filter(x=>x.done_at).length+' tasi bajarildi')}));
+function pairBlock(n){
+  const list=allTasks.filter(x=>x.pair===n),s=el('section'),tb=el('table');
+  s.append(el('b',n+' · '+list.length+' ta samolyot, '+list.filter(x=>x.done_at).length+' tasi bajarildi'));
+  const row=(cells,tag)=>{const tr=el('tr');cells.forEach(c=>{const td=el(tag,c);td.style.whiteSpace='pre-line';tr.append(td)});tb.append(tr)};
+  row(['Samolyot','Reyslar (UTC)','Bajarildi'],'th');
+  list.forEach(t=>row([t.plane+'\n'+t.day+' '+(t.shift==='n'?'tungi':'kunduzgi'),t.events.map(e=>(e.dep?'↑ ':'↓ ')+hm(e.min)+'  '+(e.no||'')+'  '+e.term).join('\n'),t.done_at?t.done_by:''],'td'));
+  s.append(tb);return s;
 }
+const pairNames=()=>[...new Set(allTasks.map(t=>t.pair))].sort();
+function drawPairs(){$('pairs').replaceChildren(el('p','Ish kuni: '+$('vday').value+' (Ish bo‘limida tanlanadi)'),...pairNames().map(pairBlock))}
+function report(){
+  if(!allTasks.length){say('Bu kunda ish yo‘q');return false}
+  $('print').replaceChildren(el('h2','Ish taqsimoti · '+$('vday').value),...pairNames().map(pairBlock));return true;
+}
+$('pdf').onclick=()=>{if(report())window.print()};
+$('word').onclick=()=>{
+  if(!report())return;
+  const body=$('print').innerHTML.replace(/\n/g,'<br>').replace(/<table>/g,'<table border="1" cellpadding="4" style="border-collapse:collapse;width:100%">');
+  const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff<html><head><meta charset="utf-8"></head><body>'+body+'</body></html>'],{type:'application/msword'}));
+  a.download='ish-'+$('vday').value+'.doc';document.body.append(a);a.click();a.remove();
+};
 let editing=false;
 function editor(t,box){
   editing=true;box.replaceChildren(el('b',t.day+' · O‘zgartirish'));
