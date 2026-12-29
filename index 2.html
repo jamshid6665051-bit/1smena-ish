@@ -1,0 +1,222 @@
+<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}[hidden]{display:none}</style></head><body>
+<form id="login"><h2>Kirish</h2><input id="u" placeholder="Login" autocapitalize="none" required><br><input id="p" type="password" placeholder="Parol" required><br><button>Kirish</button></form>
+<div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button><p id="msg" role="status"></p><div id="help"></div>
+<div id="admin" hidden><section><h3>Ish yuklash</h3>
+<select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
+Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file" accept=".docx,.pdf"><br><button id="send">Bo‘lib yuborish</button></section>
+<details><summary>Xodimlar va juftliklar</summary><div id="users"></div></details></div>
+<div id="list"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+const db=supabase.createClient('https://nemzvdhmhauotgggjrjp.supabase.co','sb_publishable_AoNBwjcFBI_UA_cT_11nrg_uBSD81e8');
+let d={planes:[],groups:[]},me,users=[],seen=null;
+const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
+const btn=(x,f)=>{const b=el('button',x);b.onclick=f;return b};
+const say=t=>$('msg').textContent=t;
+const ok=r=>{if(r.error){say('Xato: '+r.error.message);throw r.error}return r.data};
+const term=no=>/^\d{2}$/.test(no)?'Tosh 3':'Tosh 2';
+function events(s){
+  const ev=[...s.matchAll(/([⭡⭣])\s*(\d{1,2}):(\d{2})\s*([A-Z]{3})?\s*(?:\(\s*([A-Z0-9 ]+?)\s*\))?/g)].map(m=>({dep:m[1]==='⭡',min:+m[2]*60+ +m[3],t:m[2]+':'+m[3],city:m[4]||'',no:(m[5]||'').trim()})).sort((a,b)=>a.min-b.min);
+  ev.forEach((e,i)=>{const n=ev.slice(i+1).find(x=>x.dep);e.term=term(!e.dep&&n&&n.no?n.no:e.no)});
+  return ev;
+}
+async function read(f){
+  const zip=await JSZip.loadAsync(f);
+  const xml=new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'),'application/xml');
+  const all=(n,t)=>[...n.getElementsByTagName('w:'+t)];
+  const planes=[],groups=[];
+  all(xml,'tbl').forEach(tb=>{
+    const g=[];
+    all(tb,'tr').forEach(tr=>{
+      const c=all(tr,'tc').map(tc=>all(tc,'p').map(p=>all(p,'t').map(t=>t.textContent).join('')).join(' ').replace(/\s+/g,' ').trim());
+      if(c.length<2||!(/\d:\d\d|HANGAR/.test(c[1])))return;
+      const pair=[c[2],c[3]].filter(Boolean).join(' + ');
+      if(pair&&!g.includes(pair))g.push(pair);
+      planes.push({name:c[0],g:groups.length,ev:events(c[1]),pair:''});
+    });
+    groups.push(g);
+  });
+  return {planes,groups};
+}
+function split(){
+  const gap=+$('gap').value;
+  const load={};
+  d.planes.forEach(p=>p.pair='');
+  [...d.planes].sort((a,b)=>b.ev.length-a.ev.length).forEach(p=>{
+    let best,score=Infinity;
+    d.groups[p.g].forEach(n=>{
+      const l=load[n]||(load[n]={c:0,ev:[]});
+      const clash=p.ev.filter(e=>l.ev.some(x=>Math.abs(x.min-e.min)<gap)).length;
+      const s=clash*1000+l.c*100+l.ev.length;
+      if(s<score){score=s;best=n}
+    });
+    if(best){p.pair=best;load[best].c++;load[best].ev.push(...p.ev)}
+  });
+}
+async function words(page,O){
+  const ops=await page.getOperatorList(),[, , ,H]=page.view,out=[],st=[];
+  const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  let g={c:[1,0,0,1,0,0],size:0,cs:0,ws:0,h:1,lead:0},tm=[1,0,0,1,0,0],lm=tm,x=0,cur=null;
+  const flush=()=>{if(cur)out.push(cur);cur=null};
+  const move=(a,b)=>{lm=mul(lm,[1,0,0,1,a,b]);tm=lm;x=0};
+  ops.fnArray.forEach((f,k)=>{
+    const a=ops.argsArray[k];
+    if(f===O.save)st.push({...g});
+    else if(f===O.restore)g=st.pop()||g;
+    else if(f===O.transform)g.c=mul(g.c,a);
+    else if(f===O.paintFormXObjectBegin){st.push({...g});if(a[0])g.c=mul(g.c,a[0])}
+    else if(f===O.paintFormXObjectEnd)g=st.pop()||g;
+    else if(f===O.beginText){tm=lm=[1,0,0,1,0,0];x=0}
+    else if(f===O.setFont)g.size=a[1];
+    else if(f===O.setCharSpacing)g.cs=a[0];
+    else if(f===O.setWordSpacing)g.ws=a[0];
+    else if(f===O.setHScale)g.h=a[0]/100;
+    else if(f===O.setLeading)g.lead=-a[0];
+    else if(f===O.setTextMatrix){tm=lm=Array.from(a.length===1?a[0]:a);x=0}
+    else if(f===O.moveText)move(a[0],a[1]);
+    else if(f===O.setLeadingMoveText){g.lead=a[1];move(a[0],a[1])}
+    else if(f===O.nextLine)move(0,g.lead);
+    else if(f===O.showText){
+      for(const c of a[0]){
+        if(typeof c==='number'){x-=c/1000*g.size*g.h;if(c<-200)flush();continue}
+        const m=mul(g.c,tm),px=m[0]*x+m[4],y=H-(m[1]*x+m[5]);
+        const adv=(c.width/1000*g.size+g.cs+(c.isSpace?g.ws:0))*g.h;
+        const end=px+adv*m[0];
+        if(/^\s*$/.test(c.unicode))flush();
+        else if(cur&&Math.abs(y-cur.y)<1&&px-cur.e<1.5&&px-cur.e>-1.5&&!/[\uf000-\uf0ff]/.test(c.unicode+cur.s)){cur.s+=c.unicode;cur.e=end}
+        else{flush();cur={s:c.unicode,x:px,e:end,y}}
+        x+=adv;
+      }
+    }
+  });
+  flush();
+  return out;
+}
+function parsePage(w){
+  const res=[];
+  const heads=w.map(a=>a.s.match(/^(\d\d)\.(\d\d)$/)&&a).filter(a=>a&&a.y<75).sort((a,b)=>a.x-b.x).slice(0,7);
+  if(heads.length<7)return res;
+  const dates=heads.map(h=>h.s),mid=heads.map(h=>h.x-10);
+  const day=x=>mid.reduce((b,c,i)=>Math.abs(c-x)<Math.abs(mid[b]-x)?i:b,0);
+  w.filter(a=>/^UK\d{5}/.test(a.s)&&a.x<100).forEach(n=>{
+    const ar=w.filter(a=>a.x>135&&a.y>n.y-2&&a.y<n.y+22&&/[\uf0e9\uf0ea]/.test(a.s));
+    const A=ar.length?Math.min(...ar.map(a=>a.y)):n.y+10;
+    const box=w.filter(a=>a.x>135&&a.y>A-36&&a.y<A+14);
+    const up=box.filter(a=>a.s.includes('\uf0e9')),dn=box.filter(a=>a.s.includes('\uf0ea'));
+    const arrows=[...up.map(a=>({x:a.x,y:a.y,dep:true})),...dn.map(a=>({x:a.x,y:a.y,dep:false}))].filter(a=>a.y>A-3);
+    const ev=[];
+    const top=box.filter(a=>a.y<A-14&&/^\d{1,2}$/.test(a.s));
+    if(top.length){
+      const y0=Math.min(...top.map(a=>a.y));
+      const mins=top.filter(a=>a.y<y0+4),hrs=top.filter(a=>a.y>=y0+4);
+      mins.forEach(m=>{
+        const h=hrs.slice().sort((a,b)=>Math.abs(a.x-m.x)-Math.abs(b.x-m.x))[0];
+        if(!h||Math.abs(h.x-m.x)>9)return;
+        const d=day(m.x),near=arrows.filter(a=>day(a.x)===d).sort((a,b)=>Math.abs(a.x-m.x)-Math.abs(b.x-m.x))[0];
+        if(near)ev.push({d,min:+h.s*60+ +m.s,dep:near.dep,no:flight(near,d)});
+      });
+    }
+    box.filter(a=>a.y<A-3&&/^\d\d:\d\d$/.test(a.s)).forEach(a=>{
+      const [h,m]=a.s.split(':');ev.push({d:day(a.x),min:+h*60+ +m,dep:false,no:''});
+    });
+    function flight(ar,d){
+      const row=box.filter(a=>a.y>A+4&&a.y<A+14&&day(a.x)===d&&/^[\d\/]+$/.test(a.s)).sort((a,b)=>a.x-b.x);
+      const g=[];
+      row.forEach(a=>{const l=g[g.length-1];if(l&&a.x-l.e<6&&(a.s[0]==='/'||l.s.endsWith('/'))){l.s+=a.s;l.e=a.e}else g.push({...a})});
+      const t=ar.dep?g.find(a=>a.x>=ar.x-6):g.filter(a=>a.x<ar.x).pop();
+      if(!t)return '';
+      const p=t.s.split('/').filter(Boolean);
+      if(ar.dep)return p[0]||'';
+      const last=p[p.length-1]||'',full=p.slice(0,-1).reverse().find(q=>q.length>=3);
+      return last.length<3&&full?full.slice(0,full.length-last.length)+last:last;
+    }
+    res.push({name:n.s.slice(0,7),ev,dates});
+  });
+  return res;
+}
+
+const isNight=()=>$('shift').value==='n';
+const inShift=e=>isNight()?e.min>=900&&e.min<=1440+(e.dep?300:240):e.min>=180&&e.min<=(e.dep?1020:960);
+let week=null,word=null;
+async function readPdf(f){
+  const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,all=[];
+  for(let i=1;i<=doc.numPages;i++)all.push(...parsePage(await words(await doc.getPage(i),pdfjsLib.OPS)));
+  return all;
+}
+
+const hm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+$('send').onclick=async()=>{
+  const f=$('file').files[0],day=$('day').value;
+  if(!f||!day)return say('Fayl va sanani tanlang');
+  const names=[...new Set(users.map(u=>u.pair).filter(Boolean))];
+  if(!names.length)return say('Avval xodimlarga juftlik yozing');
+  let planes;
+  try{
+    if(/pdf$/i.test(f.name)){
+      const r=await readPdf(f),i=r[0].dates.indexOf(day.slice(8)+'.'+day.slice(5,7));
+      if(i<0)return say('Bu sana PDF’da yo‘q');
+      planes=r.map(p=>({name:p.name,ev:p.ev.map(e=>({dep:e.dep,no:e.no,min:(e.d-i)*1440+e.min}))}));
+    }else planes=(await read(f)).planes.map(p=>({name:p.name,ev:p.ev.map(e=>({...e,min:isNight()&&e.min<=300?e.min+1440:e.min}))}));
+  }catch(e){return say('Faylni o‘qib bo‘lmadi')}
+  planes.forEach(p=>{
+    p.g=0;p.ev.sort((a,b)=>a.min-b.min);
+    p.ev.forEach((e,k)=>{const n=p.ev.slice(k+1).find(x=>x.dep),no=!e.dep&&n&&n.no?n.no:e.no;e.term=no?term(no):'?'});
+    p.ev=p.ev.filter(inShift);
+  });
+  d={planes:planes.filter(p=>p.ev.length),groups:[names]};
+  if(!d.planes.length)return say('Bu smenada reys topilmadi');
+  if(!confirm(d.planes.length+' ta samolyot yuborilsinmi? Shu sana va smenadagi eski ro‘yxat va belgilar o‘chadi.'))return;
+  split();
+  const shift=$('shift').value;
+  const old=ok(await db.from('tasks').select('id').eq('day',day).eq('shift',shift)).map(x=>x.id);
+  ok(await db.from('tasks').insert(d.planes.map(p=>({day,shift,plane:p.name,pair:p.pair,events:p.ev}))));
+  if(old.length)ok(await db.from('tasks').delete().in('id',old));
+  say('Yuborildi');load();
+};
+async function load(){
+  const since=new Date(Date.now()-864e5).toISOString().slice(0,10);
+  const tasks=ok(await db.from('tasks').select('*').gte('day',since).order('day'));
+  const help=ok(await db.from('help').select('*').eq('closed',false).order('id',{ascending:false}));
+  const admin=me.role==='admin';
+  if(seen!==null&&help[0]&&help[0].id>seen){navigator.vibrate&&navigator.vibrate(500);alert('Yordam kerak: '+help[0].plane+' · '+help[0].by_name)}
+  seen=Math.max(seen||0,help[0]?.id||0);
+  $('help').replaceChildren(...help.map(h=>{const s=el('section','🆘 '+(h.kind==='vilet'?'Viletga':'Vstrechaga')+' yordam: '+h.plane+' · '+h.by_name,'sos');if(admin)s.append(' ',btn('Yopish',async()=>{ok(await db.from('help').update({closed:true}).eq('id',h.id));load()}));return s}));
+  tasks.sort((a,b)=>a.day.localeCompare(b.day)||a.events[0].min-b.events[0].min);
+  $('list').replaceChildren(...tasks.map(t=>{
+    const s=el('section','',t.done_at?'ok':'');
+    s.append(el('b',t.plane+' · '+t.day+' · '+(t.shift==='n'?'tungi':'kunduzgi')));
+    t.events.forEach(e=>s.append(el('div',(e.dep?'⬆️ ':'⬇️ ')+hm(e.min)+' '+(e.no||'')+' · '+e.term)));
+    if(t.done_at)s.append(el('div','✅ '+t.done_by+' · '+new Date(t.done_at).toISOString().slice(11,16)+' UTC'));
+    s.append(btn(t.done_at?'Bekor qilish':'✅ Bajarildi',async()=>{ok(await db.rpc('set_done',{t:t.id,v:!t.done_at}));load()}));
+    [['vilet','🛫 Viletga yordam'],['vstrecha','🛬 Vstrechaga yordam']].forEach(([k,x])=>s.append(' ',btn(x,async()=>{ok(await db.rpc('ask_help',{t:t.id,k}));say('Yordam so‘raldi');load()})));
+    if(admin){const sel=el('select');sel.append(...[...new Set([t.pair,...users.map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));sel.value=t.pair;sel.onchange=async()=>{ok(await db.from('tasks').update({pair:sel.value}).eq('id',t.id));load()};s.append(el('br'),sel)}
+    return s;
+  }));
+  if(!tasks.length)$('list').textContent='Hozircha ish yo‘q';
+}
+async function loadUsers(){
+  users=ok(await db.from('profiles').select('*').order('name'));
+  $('users').replaceChildren(...users.map(u=>{const r=el('div',u.name+' '),i=el('input');i.value=u.pair;i.placeholder='Juftlik, masalan: Ali + Vali';i.onchange=async()=>{u.pair=i.value.trim();ok(await db.from('profiles').update({pair:u.pair}).eq('id',u.id));say('Saqlandi')};r.append(i);return r}));
+}
+async function start(){
+  const {data:{session}}=await db.auth.getSession();
+  $('login').hidden=!!session;$('app').hidden=!session;
+  if(!session)return;
+  me=ok(await db.from('profiles').select('*').eq('id',session.user.id).single());
+  $('who').textContent=me.name+(me.pair?' · '+me.pair:'');
+  if(me.role==='admin'){$('admin').hidden=false;$('day').value=new Date().toISOString().slice(0,10);await loadUsers()}
+  await load();
+  db.channel('c').on('postgres_changes',{event:'*',schema:'public'},()=>load()).subscribe();
+  setInterval(load,30000);
+}
+$('login').onsubmit=async e=>{e.preventDefault();const u=$('u').value.trim().toLowerCase();
+  const {error}=await db.auth.signInWithPassword({email:u.includes('@')?u:u+'@smena.example.com',password:$('p').value});
+  if(error)alert('Login yoki parol xato');else start()};
+$('out').onclick=async()=>{await db.auth.signOut();location.reload()};
+start();
+</script></body></html>
