@@ -5,7 +5,7 @@
 <nav id="nav"></nav>
 <div id="p_ish" class="pane"><div id="admin" hidden><section><h3>Ish yuklash</h3>
 <select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
-Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file"><br><button id="send">Bo‘lib yuborish</button></section></div><section><b>Ish kuni:</b> <input type="date" id="vday"> <select id="vshift"><option value="">Hammasi</option><option value="d">Kunduzgi</option><option value="n">Tungi</option></select></section><div id="list"></div></div>
+Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file"><br><button id="send">Bo‘lib yuborish</button></section></div><section><b>Ish kuni:</b> <input type="date" id="vday"> <select id="vshift"><option value="">Hammasi</option><option value="d">Kunduzgi</option><option value="n">Tungi</option></select></section><div id="clean" hidden><button id="delday">🗑 Tanlangan kunni o‘chirish</button> <button id="delold">🗑 Undan eski ishlarni o‘chirish</button></div><div id="list"></div></div>
 <div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><div id="rows"></div><button id="addrow">➕ Para qo‘shish</button>
 <p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
 <input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button></div>
@@ -200,6 +200,26 @@ function drawPairs(){
   const names=[...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))];
   $('pairs').replaceChildren(...names.map(n=>{const t=allTasks.filter(x=>x.pair===n);return el('section',n+' · '+t.length+' ta ish, '+t.filter(x=>x.done_at).length+' tasi bajarildi')}));
 }
+let editing=false;
+function editor(t,box){
+  editing=true;box.replaceChildren(el('b',t.day+' · O‘zgartirish'));
+  const field=(type,v,hint)=>{const i=el('input');i.type=type;i.value=v;i.placeholder=hint;i.style.width=type==='time'?'110px':'90px';return i};
+  const plane=field('text',t.plane,'Samolyot'),pair=el('select'),rows=el('div');
+  pair.append(...[...new Set([t.pair,...users.filter(u=>u.role!=='admin').map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));pair.value=t.pair;
+  const add=e=>{const r=el('div'),k=el('select');k.append(new Option('⬆️','1'),new Option('⬇️',''));k.value=e.dep?'1':'';r.append(k,' ',field('time',hm(e.min),''),' ',field('text',e.no||'','Reys'),' ',btn('✕',()=>r.remove()));rows.append(r)};
+  t.events.forEach(add);
+  const close=()=>{editing=false;load()};
+  const save=btn('💾 Saqlash',async()=>{
+    const ev=[...rows.children].map(r=>{const [k,tm,no]=r.querySelectorAll('select,input');if(!tm.value)return null;const [a,b]=tm.value.split(':');let min=+a*60+ +b;if(t.shift==='n'&&min<=300)min+=1440;return {dep:!!k.value,min,no:no.value.trim().replace(/\b0+(?=\d)/g,'')}}).filter(Boolean).sort((a,b)=>a.min-b.min);
+    if(!ev.length||!plane.value.trim())return say('Samolyot va kamida bitta vaqt kerak');
+    ev.forEach((e,i)=>{const n=ev.slice(i+1).find(x=>x.dep),no=!e.dep&&n&&n.no?n.no:e.no;e.term=no?term(no):'?'});
+    ok(await db.from('tasks').update({plane:plane.value.trim(),pair:pair.value,events:ev}).eq('id',t.id));say('Saqlandi');close();
+  });
+  box.append(el('div'),plane,el('div'),pair,rows,btn('➕ Vaqt qo‘shish',()=>add({dep:true,min:180,no:''})),' ',save,' ',btn('Bekor',close),' ',btn('🗑 O‘chirish',async()=>{if(!confirm(t.plane+' o‘chirilsinmi?'))return;ok(await db.from('tasks').delete().eq('id',t.id));close()}));
+}
+const wipe=async(text,filter)=>{if(!$('vday').value||!confirm(text))return;editing=false;ok(await filter(db.from('tasks').delete()));say('O‘chirildi');load()};
+$('delday').onclick=()=>{const s=$('vshift').value;wipe($('vday').value+(s?(s==='n'?' tungi':' kunduzgi'):'')+' ishlari o‘chirilsinmi?',q=>{q=q.eq('day',$('vday').value);return s?q.eq('shift',s):q})};
+$('delold').onclick=()=>wipe($('vday').value+' dan oldingi BARCHA ishlar o‘chirilsinmi?',q=>q.lt('day',$('vday').value));
 async function load(){
   let query=db.from('tasks').select('*').eq('day',$('vday').value);
   if($('vshift').value)query=query.eq('shift',$('vshift').value);
@@ -211,6 +231,8 @@ async function load(){
   if(seen!==null&&help[0]&&help[0].id>seen){navigator.vibrate&&navigator.vibrate(500);alert('Yordam kerak: '+help[0].plane+' · '+help[0].by_name)}
   seen=Math.max(seen||0,help[0]?.id||0);
   $('help').replaceChildren(...help.map(h=>{const s=el('section','🆘 '+(h.kind==='vilet'?'Viletga':'Vstrechaga')+' yordam: '+h.plane+' · '+h.by_name,'sos');if(admin)s.append(' ',btn('Yopish',async()=>{ok(await db.from('help').update({closed:true}).eq('id',h.id));load()}));return s}));
+  $('clean').hidden=!admin;
+  if(editing)return;
   tasks.sort((a,b)=>a.day.localeCompare(b.day)||a.events[0].min-b.events[0].min);
   $('list').replaceChildren(...tasks.map(t=>{
     const s=el('section','',t.done_at?'ok':'');
@@ -219,7 +241,7 @@ async function load(){
     if(t.done_at)s.append(el('div','✅ '+t.done_by+' · '+new Date(t.done_at).toISOString().slice(11,16)+' UTC'));
     s.append(btn(t.done_at?'Bekor qilish':'✅ Bajarildi',async()=>{ok(await db.rpc('set_done',{t:t.id,v:!t.done_at}));load()}));
     [['vilet','🛫 Viletga yordam'],['vstrecha','🛬 Vstrechaga yordam']].forEach(([k,x])=>s.append(' ',btn(x,async()=>{await call({action:'help',t:t.id,k});say('Yordam so‘raldi');load()})));
-    if(admin){const sel=el('select');sel.append(...[...new Set([t.pair,...users.map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));sel.value=t.pair;sel.onchange=async()=>{ok(await db.from('tasks').update({pair:sel.value}).eq('id',t.id));load()};s.append(el('br'),sel)}
+    if(admin){const sel=el('select');sel.append(...[...new Set([t.pair,...users.map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));sel.value=t.pair;sel.onchange=async()=>{ok(await db.from('tasks').update({pair:sel.value}).eq('id',t.id));load()};s.append(el('br'),sel,' ',btn('✏️ O‘zgartirish',()=>editor(t,s)))}
     return s;
   }));
   if(!tasks.length)$('list').textContent='Bu kunda ish yo‘q';
@@ -265,7 +287,7 @@ async function start(){
   $('who').textContent=me.name+(me.pair?' · '+me.pair:'');
   if(me.role==='admin'){$('admin').hidden=false;$('day').value=new Date().toISOString().slice(0,10);await loadUsers()}
   $('vday').value=new Date(Date.now()-108e5).toISOString().slice(0,10);
-  $('vday').onchange=$('vshift').onchange=()=>load();
+  $('vday').onchange=$('vshift').onchange=()=>{editing=false;load()};
   await load();
   db.channel('c').on('postgres_changes',{event:'*',schema:'public'},()=>load()).subscribe();
   setInterval(load,30000);
