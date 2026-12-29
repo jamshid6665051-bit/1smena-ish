@@ -201,8 +201,10 @@ function pairBlock(n){
   const list=allTasks.filter(x=>x.pair===n),s=el('section'),tb=el('table');
   s.append(el('b',n+' · '+list.length+' ta samolyot, '+list.filter(x=>x.done_at).length+' tasi bajarildi'));
   const row=(cells,tag)=>{const tr=el('tr');cells.forEach(c=>{const td=el(tag,c);td.style.whiteSpace='pre-line';tr.append(td)});tb.append(tr)};
-  row(['Samolyot','Reyslar (UTC)','Bajarildi'],'th');
-  list.forEach(t=>row([t.plane+'\n'+t.day+' '+(t.shift==='n'?'tungi':'kunduzgi'),t.events.map(e=>(e.dep?'↑ ':'↓ ')+hm(e.min)+'  '+(e.no||'')+'  '+e.term).join('\n'),t.done_at?t.done_by:''],'td'));
+  row(['№','Vaqt (UTC)','Ish','Samolyot','Reys','Terminal','Bajarildi'],'th');
+  list.flatMap(t=>t.events.map(e=>({t,e,at:t.day+String(e.min).padStart(4,'0')}))).sort((a,b)=>a.at.localeCompare(b.at))
+    .forEach(({t,e},i)=>row([String(i+1),hm(e.min),e.dep?'↑ Vilet':'↓ Vstrecha',t.plane,e.no||'',e.term,t.done_at?'✓':''],'td'));
+  tb.style.fontSize='13px';
   s.append(tb);return s;
 }
 const pairNames=()=>[...new Set(allTasks.map(t=>t.pair))].sort();
