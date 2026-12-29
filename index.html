@@ -21,7 +21,7 @@ let d={planes:[],groups:[]},me,users=[],seen=null;
 const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
 const btn=(x,f)=>{const b=el('button',x);b.onclick=f;return b};
 const say=t=>$('msg').textContent=t;
-const call=async body=>{const r=await db.functions.invoke('smena',{body});if(r.error){say('Server xatosi: '+r.error.message);throw r.error}return r.data};
+const call=async body=>{const r=await db.functions.invoke('Smena',{body});if(r.error){say('Server xatosi: '+r.error.message);throw r.error}return r.data};
 const map=Object.fromEntries([...'абвгдеёжзийклмнопрстуфхцчшщъыьэюяўқғҳ'].map((c,i)=>[c,'a,b,v,g,d,e,yo,j,z,i,y,k,l,m,n,o,p,r,s,t,u,f,x,ts,ch,sh,sh,,i,,e,yu,ya,o,q,g,h'.split(',')[i]]));
 const slug=n=>[...n.toLowerCase()].map(c=>map[c]??c).join('').replace(/[^a-z0-9]+/g,'.').replace(/^\.+|\.+$/g,'');
 const ok=r=>{if(r.error){say('Xato: '+r.error.message);throw r.error}return r.data};
