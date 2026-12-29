@@ -5,7 +5,7 @@
 <nav id="nav"></nav>
 <div id="p_ish" class="pane"><div id="admin" hidden><section><h3>Ish yuklash</h3>
 <select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
-Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file"><br><button id="send">Bo‘lib yuborish</button></section></div><div id="list"></div></div>
+Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file"><br><button id="send">Bo‘lib yuborish</button></section></div><section><b>Ish kuni:</b> <input type="date" id="vday"> <select id="vshift"><option value="">Hammasi</option><option value="d">Kunduzgi</option><option value="n">Tungi</option></select></section><div id="list"></div></div>
 <div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><div id="rows"></div><button id="addrow">➕ Para qo‘shish</button>
 <p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
 <input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button></div>
@@ -188,7 +188,7 @@ $('send').onclick=async()=>{
   const old=ok(await db.from('tasks').select('id').eq('day',day).eq('shift',shift)).map(x=>x.id);
   ok(await db.from('tasks').insert(d.planes.map(p=>({day,shift,plane:p.name,pair:p.pair,events:p.ev}))));
   if(old.length)ok(await db.from('tasks').delete().in('id',old));
-  say('Yuborildi');load();call({action:'notify'});
+  $('vday').value=day;$('vshift').value=shift;say('Yuborildi');load();call({action:'notify'});
 };
 let tab='ish',helpCount=0,allTasks=[];
 function nav(){
@@ -201,8 +201,9 @@ function drawPairs(){
   $('pairs').replaceChildren(...names.map(n=>{const t=allTasks.filter(x=>x.pair===n);return el('section',n+' · '+t.length+' ta ish, '+t.filter(x=>x.done_at).length+' tasi bajarildi')}));
 }
 async function load(){
-  const since=new Date(Date.now()-864e5).toISOString().slice(0,10);
-  const tasks=ok(await db.from('tasks').select('*').gte('day',since).order('day'));
+  let query=db.from('tasks').select('*').eq('day',$('vday').value);
+  if($('vshift').value)query=query.eq('shift',$('vshift').value);
+  const tasks=ok(await query);
   const help=ok(await db.from('help').select('*').eq('closed',false).order('id',{ascending:false}));
   const admin=me.role==='admin';
   allTasks=tasks;helpCount=help.length;nav();if(admin)drawPairs();
@@ -221,7 +222,7 @@ async function load(){
     if(admin){const sel=el('select');sel.append(...[...new Set([t.pair,...users.map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));sel.value=t.pair;sel.onchange=async()=>{ok(await db.from('tasks').update({pair:sel.value}).eq('id',t.id));load()};s.append(el('br'),sel)}
     return s;
   }));
-  if(!tasks.length)$('list').textContent='Hozircha ish yo‘q';
+  if(!tasks.length)$('list').textContent='Bu kunda ish yo‘q';
 }
 function addRow(a='',b=''){
   const s=el('section'),head=el('b','Para '+($('rows').children.length+1));s.append(head);
@@ -263,6 +264,8 @@ async function start(){
   me=ok(await db.from('profiles').select('*').eq('id',session.user.id).single());
   $('who').textContent=me.name+(me.pair?' · '+me.pair:'');
   if(me.role==='admin'){$('admin').hidden=false;$('day').value=new Date().toISOString().slice(0,10);await loadUsers()}
+  $('vday').value=new Date(Date.now()-108e5).toISOString().slice(0,10);
+  $('vday').onchange=$('vshift').onchange=()=>load();
   await load();
   db.channel('c').on('postgres_changes',{event:'*',schema:'public'},()=>load()).subscribe();
   setInterval(load,30000);
