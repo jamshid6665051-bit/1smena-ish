@@ -1,11 +1,14 @@
-<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title>
+<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title><link rel="manifest" href="manifest.json">
 <style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}[hidden]{display:none}</style></head><body>
 <form id="login"><h2>Kirish</h2><input id="u" placeholder="Login" autocapitalize="none" required><br><input id="p" type="password" placeholder="Parol" required><br><button>Kirish</button></form>
-<div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button><p id="msg" role="status"></p><div id="help"></div>
+<div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button> <button id="bell">🔔 Bildirishnomani yoqish</button><p id="msg" role="status"></p><div id="help"></div>
 <div id="admin" hidden><section><h3>Ish yuklash</h3>
 <select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
 Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file" accept=".docx,.pdf"><br><button id="send">Bo‘lib yuborish</button></section>
-<details><summary>Xodimlar va juftliklar</summary><div id="users"></div></details></div>
+<details><summary>Xodimlar va juftliklar</summary>
+<p>Har qatorga bitta juftlik: Ali + Vali</p><textarea id="team" rows="8" style="width:100%"></textarea>
+<p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
+<input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button><div id="users"></div></details></div>
 <div id="list"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -18,8 +21,11 @@ let d={planes:[],groups:[]},me,users=[],seen=null;
 const el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
 const btn=(x,f)=>{const b=el('button',x);b.onclick=f;return b};
 const say=t=>$('msg').textContent=t;
+const call=async body=>{const r=await db.functions.invoke('smena',{body});if(r.error){say('Server xatosi: '+r.error.message);throw r.error}return r.data};
+const map=Object.fromEntries([...'абвгдеёжзийклмнопрстуфхцчшщъыьэюяўқғҳ'].map((c,i)=>[c,'a,b,v,g,d,e,yo,j,z,i,y,k,l,m,n,o,p,r,s,t,u,f,x,ts,ch,sh,sh,,i,,e,yu,ya,o,q,g,h'.split(',')[i]]));
+const slug=n=>[...n.toLowerCase()].map(c=>map[c]??c).join('').replace(/[^a-z0-9]+/g,'.').replace(/^\.+|\.+$/g,'');
 const ok=r=>{if(r.error){say('Xato: '+r.error.message);throw r.error}return r.data};
-const term=no=>/^\d{2}$/.test(no)?'Tosh 3':'Tosh 2';
+const term=no=>/^\d{1,2}$/.test(no)?'Tosh 3':'Tosh 2';
 function events(s){
   const ev=[...s.matchAll(/([⭡⭣])\s*(\d{1,2}):(\d{2})\s*([A-Z]{3})?\s*(?:\(\s*([A-Z0-9 ]+?)\s*\))?/g)].map(m=>({dep:m[1]==='⭡',min:+m[2]*60+ +m[3],t:m[2]+':'+m[3],city:m[4]||'',no:(m[5]||'').trim()})).sort((a,b)=>a.min-b.min);
   ev.forEach((e,i)=>{const n=ev.slice(i+1).find(x=>x.dep);e.term=term(!e.dep&&n&&n.no?n.no:e.no)});
@@ -164,7 +170,7 @@ $('send').onclick=async()=>{
     }else planes=(await read(f)).planes.map(p=>({name:p.name,ev:p.ev.map(e=>({...e,min:isNight()&&e.min<=300?e.min+1440:e.min}))}));
   }catch(e){return say('Faylni o‘qib bo‘lmadi')}
   planes.forEach(p=>{
-    p.g=0;p.ev.sort((a,b)=>a.min-b.min);
+    p.g=0;p.ev.sort((a,b)=>a.min-b.min);p.ev.forEach(e=>e.no=(e.no||'').replace(/\b0+(?=\d)/g,''));
     p.ev.forEach((e,k)=>{const n=p.ev.slice(k+1).find(x=>x.dep),no=!e.dep&&n&&n.no?n.no:e.no;e.term=no?term(no):'?'});
     p.ev=p.ev.filter(inShift);
   });
@@ -176,7 +182,7 @@ $('send').onclick=async()=>{
   const old=ok(await db.from('tasks').select('id').eq('day',day).eq('shift',shift)).map(x=>x.id);
   ok(await db.from('tasks').insert(d.planes.map(p=>({day,shift,plane:p.name,pair:p.pair,events:p.ev}))));
   if(old.length)ok(await db.from('tasks').delete().in('id',old));
-  say('Yuborildi');load();
+  say('Yuborildi');load();call({action:'notify'});
 };
 async function load(){
   const since=new Date(Date.now()-864e5).toISOString().slice(0,10);
@@ -193,7 +199,7 @@ async function load(){
     t.events.forEach(e=>s.append(el('div',(e.dep?'⬆️ ':'⬇️ ')+hm(e.min)+' '+(e.no||'')+' · '+e.term)));
     if(t.done_at)s.append(el('div','✅ '+t.done_by+' · '+new Date(t.done_at).toISOString().slice(11,16)+' UTC'));
     s.append(btn(t.done_at?'Bekor qilish':'✅ Bajarildi',async()=>{ok(await db.rpc('set_done',{t:t.id,v:!t.done_at}));load()}));
-    [['vilet','🛫 Viletga yordam'],['vstrecha','🛬 Vstrechaga yordam']].forEach(([k,x])=>s.append(' ',btn(x,async()=>{ok(await db.rpc('ask_help',{t:t.id,k}));say('Yordam so‘raldi');load()})));
+    [['vilet','🛫 Viletga yordam'],['vstrecha','🛬 Vstrechaga yordam']].forEach(([k,x])=>s.append(' ',btn(x,async()=>{await call({action:'help',t:t.id,k});say('Yordam so‘raldi');load()})));
     if(admin){const sel=el('select');sel.append(...[...new Set([t.pair,...users.map(u=>u.pair)])].filter(Boolean).map(x=>new Option(x,x)));sel.value=t.pair;sel.onchange=async()=>{ok(await db.from('tasks').update({pair:sel.value}).eq('id',t.id));load()};s.append(el('br'),sel)}
     return s;
   }));
@@ -203,6 +209,26 @@ async function loadUsers(){
   users=ok(await db.from('profiles').select('*').order('name'));
   $('users').replaceChildren(...users.map(u=>{const r=el('div',u.name+' '),i=el('input');i.value=u.pair;i.placeholder='Juftlik, masalan: Ali + Vali';i.onchange=async()=>{u.pair=i.value.trim();ok(await db.from('profiles').update({pair:u.pair}).eq('id',u.id));say('Saqlandi')};r.append(i);return r}));
 }
+$('tf').onchange=async()=>{try{const r=await read($('tf').files[0]);$('team').value=[...new Set(r.groups.flat())].join('\n');say('Tekshirib, saqlang')}catch(e){say('Faylni o‘qib bo‘lmadi')}};
+$('saveteam').onclick=async()=>{
+  const members=$('team').value.split('\n').flatMap(line=>{const names=line.split('+').map(x=>x.trim()).filter(Boolean);return names.map(n=>({login:slug(n),pair:names.join(' + ')}))}).filter(m=>m.login);
+  if(!members.length)return say('Ro‘yxat bo‘sh');
+  if($('pw').value.length<6)return say('Parol kamida 6 belgi bo‘lsin');
+  say('Saqlanmoqda...');
+  const r=await call({action:'team',members,password:$('pw').value});
+  await loadUsers();say(r.errors.length?'Xato: '+r.errors.join('; '):members.length+' ta xodim saqlandi. Loginlar pastdagi ro‘yxatda.');
+};
+$('bell').onclick=async()=>{
+  try{
+    if(!('PushManager' in window))return say('iPhone’da avval saytni “Ekranga qo‘shish” qiling, keyin ikonkadan oching');
+    if(await Notification.requestPermission()!=='granted')return say('Ruxsat berilmadi');
+    await navigator.serviceWorker.register('sw.js');
+    const reg=await navigator.serviceWorker.ready,{key}=await call({action:'key'});
+    const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+    await call({action:'sub',sub:sub.toJSON()});say('Bildirishnoma yoqildi ✅');
+  }catch(e){say('Yoqib bo‘lmadi: '+e.message)}
+};
 async function start(){
   const {data:{session}}=await db.auth.getSession();
   $('login').hidden=!!session;$('app').hidden=!session;
