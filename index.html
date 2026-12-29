@@ -1,15 +1,17 @@
 <!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Smena ishlari</title><link rel="manifest" href="manifest.json">
-<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}[hidden]{display:none}</style></head><body>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:14px}input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #8886}section{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}.ok{opacity:.6}.sos{border:2px solid #e5484d}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}nav .on{background:#2563eb;color:#fff}[hidden]{display:none}</style></head><body>
 <form id="login"><h2>Kirish</h2><input id="u" placeholder="Login" autocapitalize="none" required><br><input id="p" type="password" placeholder="Parol" required><br><button>Kirish</button></form>
-<div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button> <button id="bell">🔔 Bildirishnomani yoqish</button><p id="msg" role="status"></p><div id="help"></div>
-<div id="admin" hidden><section><h3>Ish yuklash</h3>
+<div id="app" hidden><b id="who"></b> <button id="out">Chiqish</button> <p id="msg" role="status"></p>
+<nav id="nav"></nav>
+<div id="p_ish" class="pane"><div id="admin" hidden><section><h3>Ish yuklash</h3>
 <select id="shift"><option value="d">Kunduzgi</option><option value="n">Tungi</option></select> <input type="date" id="day"><br>
-Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file" accept=".docx,.pdf"><br><button id="send">Bo‘lib yuborish</button></section>
-<details><summary>Xodimlar va juftliklar</summary>
-<p>Har qatorga bitta juftlik: Ali + Vali</p><textarea id="team" rows="8" style="width:100%"></textarea>
+Oraliq (daqiqa): <input type="number" id="gap" value="40" style="width:80px"><br><input type="file" id="file" accept=".docx,.pdf"><br><button id="send">Bo‘lib yuborish</button></section></div><div id="list"></div></div>
+<div id="p_spiska" class="pane" hidden><h3>Xodimlar ro‘yxati</h3><p>Har qatorga bitta juftlik: Ali + Vali</p><textarea id="team" rows="8" style="width:100%"></textarea>
 <p>Juftliklarni Word’dan olish:<br><input type="file" id="tf" accept=".docx"></p>
-<input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button><div id="users"></div></details></div>
-<div id="list"></div></div>
+<input id="pw" placeholder="Yangi xodimlar uchun parol (kamida 6 belgi)" style="width:100%"><button id="saveteam">Ro‘yxatni saqlash</button></div>
+<div id="p_para" class="pane" hidden><h3>Paralar</h3><div id="pairs"></div><h4>Juftlikni o‘zgartirish</h4><div id="users"></div></div>
+<div id="p_ops" class="pane" hidden><h3>Opovesheniya</h3><button id="bell">🔔 Bildirishnomani yoqish</button><div id="log"></div></div>
+<div id="p_yordam" class="pane" hidden><h3>Yordam</h3><div id="help"></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -159,7 +161,7 @@ const hm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStar
 $('send').onclick=async()=>{
   const f=$('file').files[0],day=$('day').value;
   if(!f||!day)return say('Fayl va sanani tanlang');
-  const names=[...new Set(users.map(u=>u.pair).filter(Boolean))];
+  const names=[...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))];
   if(!names.length)return say('Avval xodimlarga juftlik yozing');
   let planes;
   try{
@@ -184,11 +186,23 @@ $('send').onclick=async()=>{
   if(old.length)ok(await db.from('tasks').delete().in('id',old));
   say('Yuborildi');load();call({action:'notify'});
 };
+let tab='ish',helpCount=0,allTasks=[];
+function nav(){
+  const items=[['ish','✈️ Ish'],['spiska','📋 Spiska',1],['para','👥 Paralar',1],['ops','🔔 Opovesheniya'],['yordam','🆘 Yordam'+(helpCount?' ('+helpCount+')':'')]];
+  $('nav').replaceChildren(...items.filter(i=>!i[2]||me.role==='admin').map(([k,x])=>{const b=btn(x,()=>{tab=k;nav()});if(k===tab)b.className='on';return b}));
+  items.forEach(([k])=>$('p_'+k).hidden=k!==tab);
+}
+function drawPairs(){
+  const names=[...new Set(users.filter(u=>u.role!=='admin').map(u=>u.pair).filter(Boolean))];
+  $('pairs').replaceChildren(...names.map(n=>{const t=allTasks.filter(x=>x.pair===n);return el('section',n+' · '+t.length+' ta ish, '+t.filter(x=>x.done_at).length+' tasi bajarildi')}));
+}
 async function load(){
   const since=new Date(Date.now()-864e5).toISOString().slice(0,10);
   const tasks=ok(await db.from('tasks').select('*').gte('day',since).order('day'));
   const help=ok(await db.from('help').select('*').eq('closed',false).order('id',{ascending:false}));
   const admin=me.role==='admin';
+  allTasks=tasks;helpCount=help.length;nav();if(admin)drawPairs();
+  $('log').replaceChildren(...[...help.map(x=>[x.created_at,'🆘 '+x.plane+' · '+x.by_name+' yordam so‘radi']),...tasks.filter(x=>x.done_at).map(x=>[x.done_at,'✅ '+x.plane+' · '+x.done_by+' bajardi'])].sort((a,b)=>b[0].localeCompare(a[0])).map(([at,x])=>el('section',new Date(at).toISOString().slice(11,16)+' UTC · '+x)));
   if(seen!==null&&help[0]&&help[0].id>seen){navigator.vibrate&&navigator.vibrate(500);alert('Yordam kerak: '+help[0].plane+' · '+help[0].by_name)}
   seen=Math.max(seen||0,help[0]?.id||0);
   $('help').replaceChildren(...help.map(h=>{const s=el('section','🆘 '+(h.kind==='vilet'?'Viletga':'Vstrechaga')+' yordam: '+h.plane+' · '+h.by_name,'sos');if(admin)s.append(' ',btn('Yopish',async()=>{ok(await db.from('help').update({closed:true}).eq('id',h.id));load()}));return s}));
@@ -211,11 +225,12 @@ async function loadUsers(){
 }
 $('tf').onchange=async()=>{try{const r=await read($('tf').files[0]);$('team').value=[...new Set(r.groups.flat())].join('\n');say('Tekshirib, saqlang')}catch(e){say('Faylni o‘qib bo‘lmadi')}};
 $('saveteam').onclick=async()=>{
-  const members=$('team').value.split('\n').flatMap(line=>{const names=line.split('+').map(x=>x.trim()).filter(Boolean);return names.map(n=>({login:slug(n),pair:names.join(' + ')}))}).filter(m=>m.login);
+  const members=$('team').value.split(/[\n.,;]+/).flatMap(line=>{const names=line.split('+').map(x=>x.trim()).filter(Boolean);return names.map(n=>({login:slug(n),pair:names.join(' + ')}))}).filter(m=>m.login);
   if(!members.length)return say('Ro‘yxat bo‘sh');
   if($('pw').value.length<6)return say('Parol kamida 6 belgi bo‘lsin');
   say('Saqlanmoqda...');
   const r=await call({action:'team',members,password:$('pw').value});
+  ok(await db.from('profiles').update({pair:''}).eq('id',me.id));me.pair='';$('who').textContent=me.name;
   await loadUsers();say(r.errors.length?'Xato: '+r.errors.join('; '):members.length+' ta xodim saqlandi. Loginlar pastdagi ro‘yxatda.');
 };
 $('bell').onclick=async()=>{
